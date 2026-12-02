@@ -21,6 +21,7 @@ import {
 import { Artisan, GeoCoordinates, UserRole, CurrentUser } from '../types';
 import { ArtisanMap } from './ArtisanMap';
 import { speakAloud, sounds } from '../utils/audio';
+import { getOptimizedPortfolioUrl, handleOptimizedImageError } from '../utils/imageStorage';
 
 interface ArtisanProfileProps {
   artisan: Artisan;
@@ -153,8 +154,9 @@ export const ArtisanProfile: React.FC<ArtisanProfileProps> = ({
       <div className="relative h-44 sm:h-60 w-full overflow-hidden bg-gradient-to-r from-amber-700 via-amber-800 to-slate-900">
         {artisan.coverImage ? (
           <img
-            src={artisan.coverImage}
+            src={getOptimizedPortfolioUrl(artisan.coverImage, 800, 75)}
             alt={artisan.name}
+            onError={handleOptimizedImageError}
             className="w-full h-full object-cover"
           />
         ) : (
@@ -190,8 +192,9 @@ export const ArtisanProfile: React.FC<ArtisanProfileProps> = ({
             <div className="relative shrink-0">
               {artisan.avatar ? (
                 <img
-                  src={artisan.avatar}
+                  src={getOptimizedPortfolioUrl(artisan.avatar, 400, 75)}
                   alt={artisan.name}
+                  onError={handleOptimizedImageError}
                   className="w-24 h-24 rounded-3xl object-cover border-4 border-white shadow-md bg-white"
                 />
               ) : (
@@ -329,8 +332,10 @@ export const ArtisanProfile: React.FC<ArtisanProfileProps> = ({
                   className="aspect-square rounded-2xl overflow-hidden relative cursor-pointer group border border-slate-100"
                 >
                   <img
-                    src={photo}
+                    src={getOptimizedPortfolioUrl(photo, 800, 75)}
                     alt={`Réalisation ${idx + 1}`}
+                    loading="lazy"
+                    onError={handleOptimizedImageError}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                   />
                   <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
@@ -505,8 +510,9 @@ export const ArtisanProfile: React.FC<ArtisanProfileProps> = ({
             <X className="w-6 h-6" />
           </button>
           <img
-            src={activePhoto}
+            src={getOptimizedPortfolioUrl(activePhoto, 800, 75)}
             alt="Travail agrandi"
+            onError={handleOptimizedImageError}
             className="max-h-[85vh] max-w-full rounded-2xl object-contain shadow-2xl"
           />
         </div>

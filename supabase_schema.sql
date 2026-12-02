@@ -164,6 +164,26 @@ create policy "Insertion publique clients"
   on public.clients for insert
   with check (true);
 
--- 6. Forcer le rechargement immédiat du cache PostgREST (indispensable après ajout de colonnes/tables)
+-- 6. Bucket Supabase Storage 'portfolios' pour photos compressées WebP (rapide pour artisans)
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('portfolios', 'portfolios', true)
+ON CONFLICT (id) DO UPDATE SET public = true;
+
+DROP POLICY IF EXISTS "Lecture publique portfolios" ON storage.objects;
+CREATE POLICY "Lecture publique portfolios"
+  ON storage.objects FOR SELECT
+  USING (bucket_id = 'portfolios');
+
+DROP POLICY IF EXISTS "Upload public portfolios" ON storage.objects;
+CREATE POLICY "Upload public portfolios"
+  ON storage.objects FOR INSERT
+  WITH CHECK (bucket_id = 'portfolios');
+
+DROP POLICY IF EXISTS "Mise a jour publique portfolios" ON storage.objects;
+CREATE POLICY "Mise a jour publique portfolios"
+  ON storage.objects FOR UPDATE
+  USING (bucket_id = 'portfolios');
+
+-- 7. Forcer le rechargement immédiat du cache PostgREST (indispensable après ajout de colonnes/tables)
 NOTIFY pgrst, 'reload schema';
 

@@ -27,6 +27,7 @@ import { TradeIcon } from './TradeIcon';
 import { ArtisanMap } from './ArtisanMap';
 import { speakAloud, startVoiceRecognition, sounds } from '../utils/audio';
 import { calculateHaversineDistanceKm, formatDistanceBadge } from '../utils/geo';
+import { getOptimizedPortfolioUrl, handleOptimizedImageError } from '../utils/imageStorage';
 import { AppDownloadSection } from './AppDownloadSection';
 
 interface HomeClientProps {
@@ -775,8 +776,10 @@ export const HomeClient: React.FC<HomeClientProps> = ({
                       <div className="relative shrink-0">
                         {artisan.avatar ? (
                           <img
-                            src={artisan.avatar}
+                            src={getOptimizedPortfolioUrl(artisan.avatar, 400, 75)}
                             alt={artisan.name}
+                            loading="lazy"
+                            onError={handleOptimizedImageError}
                             className="w-18 h-18 rounded-2xl object-cover border border-slate-100"
                           />
                         ) : (

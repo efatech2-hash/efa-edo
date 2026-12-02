@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Artisan, CurrentUser } from '../types';
 import { speakAloud, sounds } from '../utils/audio';
+import { getOptimizedPortfolioUrl, handleOptimizedImageError } from '../utils/imageStorage';
 import { ArtisanEditProfileModal } from './ArtisanEditProfileModal';
 
 interface HomeArtisanProps {
@@ -103,8 +104,9 @@ export const HomeArtisan: React.FC<HomeArtisanProps> = ({
       <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <img
-            src={currentArtisan.avatar}
+            src={getOptimizedPortfolioUrl(currentArtisan.avatar, 400, 75)}
             alt={currentArtisan.name}
+            onError={handleOptimizedImageError}
             className="w-16 h-16 rounded-2xl object-cover border-2 border-amber-500 shadow-xs"
           />
           <div>

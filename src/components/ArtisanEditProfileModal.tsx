@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   X,
   Camera,
@@ -20,6 +20,11 @@ import { Artisan, GeoCoordinates } from '../types';
 import { supabase } from '../utils/supabase';
 import { requestDeviceCoordinates } from '../utils/geo';
 import { sounds, speakAloud } from '../utils/audio';
+import {
+  compressAndUploadPortfolioImage,
+  getOptimizedPortfolioUrl,
+  handleOptimizedImageError,
+} from '../utils/imageStorage';
 
 interface ArtisanEditProfileModalProps {
   artisan: Artisan;
@@ -72,40 +77,35 @@ export const ArtisanEditProfileModal: React.FC<ArtisanEditProfileModalProps> = (
   );
   const [isGpsLoading, setIsGpsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const fileMapRef = useRef<Map<string, File>>(new Map());
 
-  // Upload single profile photo from gallery
+  // Upload single profile photo from gallery (aperçu immédiat sans jamais refuser une photo)
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (isLocked) return;
     const file = e.target.files?.[0];
     if (!file) return;
     sounds.playClick();
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setAvatar(reader.result);
-        sounds.playSuccess();
-      }
-    };
-    reader.readAsDataURL(file);
+    const previewUrl = URL.createObjectURL(file);
+    fileMapRef.current.set(previewUrl, file);
+    setAvatar(previewUrl);
+    sounds.playSuccess();
+    e.target.value = '';
   };
 
-  // Upload cover photo from gallery (comme Facebook/WhatsApp)
+  // Upload cover photo from gallery (aperçu immédiat sans jamais refuser une photo)
   const handleCoverUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (isLocked) return;
     const file = e.target.files?.[0];
     if (!file) return;
     sounds.playClick();
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCoverImage(reader.result);
-        sounds.playSuccess();
-      }
-    };
-    reader.readAsDataURL(file);
+    const previewUrl = URL.createObjectURL(file);
+    fileMapRef.current.set(previewUrl, file);
+    setCoverImage(previewUrl);
+    sounds.playSuccess();
+    e.target.value = '';
   };
 
-  // Upload portfolio photos from gallery (max 5)
+  // Upload portfolio photos from gallery (max 5, aperçu immédiat)
   const handleWorkPhotosUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (isLocked) return;
     const files = e.target.files;
@@ -121,19 +121,15 @@ export const ArtisanEditProfileModal: React.FC<ArtisanEditProfileModalProps> = (
     }
 
     const filesToRead = Array.from(files).slice(0, remainingSlots);
+    const newPreviews: string[] = [];
     filesToRead.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setWorkPhotos((prev) => {
-            if (prev.length >= 5) return prev;
-            return [...prev, reader.result as string];
-          });
-        }
-      };
-      reader.readAsDataURL(file);
+      const previewUrl = URL.createObjectURL(file);
+      fileMapRef.current.set(previewUrl, file);
+      newPreviews.push(previewUrl);
     });
+    setWorkPhotos((prev) => [...prev, ...newPreviews].slice(0, 5));
     sounds.playSuccess();
+    e.target.value = '';
   };
 
   const handleRemoveWorkPhoto = (idx: number) => {
@@ -178,6 +174,35 @@ export const ArtisanEditProfileModal: React.FC<ArtisanEditProfileModalProps> = (
 
     try {
       const nowIso = new Date().toISOString();
+      const blobUrlsToRevoke: string[] = [];
+
+      // Compression silencieuse WebP + upload Supabase Storage 'portfolios' en parallèle
+      const avatarSource = avatar ? fileMapRef.current.get(avatar) || avatar : '';
+      const coverSource = coverImage ? fileMapRef.current.get(coverImage) || coverImage : '';
+      const selectedWorkPhotos = workPhotos.slice(0, 5);
+
+      if (avatar && avatar.startsWith('blob:')) blobUrlsToRevoke.push(avatar);
+      if (coverImage && coverImage.startsWith('blob:')) blobUrlsToRevoke.push(coverImage);
+      selectedWorkPhotos.forEach((p) => {
+        if (p.startsWith('blob:')) blobUrlsToRevoke.push(p);
+      });
+
+      const [finalAvatar, finalCoverImage, finalWorkPhotos] = await Promise.all([
+        avatarSource
+          ? compressAndUploadPortfolioImage(avatarSource, artisan.id, 'avatar')
+          : Promise.resolve(''),
+        coverSource
+          ? compressAndUploadPortfolioImage(coverSource, artisan.id, 'cover')
+          : Promise.resolve(''),
+        Promise.all(
+          selectedWorkPhotos.map((photo, idx) => {
+            const src = fileMapRef.current.get(photo) || photo;
+            return compressAndUploadPortfolioImage(src, artisan.id, `work_${idx + 1}`);
+          })
+        ),
+      ]);
+
+      const cleanedWorkPhotos = finalWorkPhotos.filter(Boolean);
 
       if (supabase) {
         // Enregistrer quartier/repère dans address_detail (ne pas envoyer la colonne 'locality' qui n'existe pas en base)
@@ -186,9 +211,9 @@ export const ArtisanEditProfileModal: React.FC<ArtisanEditProfileModalProps> = (
           : addressDetail.trim();
 
         const updatePayload: Record<string, any> = {
-          avatar: avatar,
-          cover_image: coverImage,
-          work_photos: workPhotos.slice(0, 5),
+          avatar: finalAvatar,
+          cover_image: finalCoverImage,
+          work_photos: cleanedWorkPhotos,
           address_detail: combinedAddress,
           second_phone: secondPhone.trim(),
           description: description.trim(),
@@ -210,9 +235,9 @@ export const ArtisanEditProfileModal: React.FC<ArtisanEditProfileModalProps> = (
             : (secondPhone.trim() ? `TEL2:${secondPhone.trim()}` : (artisan.bioVoiceText || null));
 
           const fallbackPayload: Record<string, any> = {
-            avatar: avatar,
-            cover_image: coverImage,
-            work_photos: workPhotos.slice(0, 5),
+            avatar: finalAvatar,
+            cover_image: finalCoverImage,
+            work_photos: cleanedWorkPhotos,
             address_detail: combinedAddress,
             lat: coords ? coords.lat : null,
             lng: coords ? coords.lng : null,
@@ -236,11 +261,20 @@ export const ArtisanEditProfileModal: React.FC<ArtisanEditProfileModalProps> = (
         }
       }
 
+      blobUrlsToRevoke.forEach((u) => {
+        try {
+          URL.revokeObjectURL(u);
+          fileMapRef.current.delete(u);
+        } catch {
+          // ignore
+        }
+      });
+
       const updatedArtisan: Artisan = {
         ...artisan,
-        avatar,
-        coverImage,
-        workPhotos: workPhotos.slice(0, 5),
+        avatar: finalAvatar,
+        coverImage: finalCoverImage,
+        workPhotos: cleanedWorkPhotos,
         addressDetail: addressDetail.trim(),
         locality: locality.trim(),
         secondPhone: secondPhone.trim(),
@@ -332,8 +366,9 @@ export const ArtisanEditProfileModal: React.FC<ArtisanEditProfileModalProps> = (
               {avatar ? (
                 <div className="relative shrink-0">
                   <img
-                    src={avatar}
+                    src={avatar.startsWith('blob:') ? avatar : getOptimizedPortfolioUrl(avatar, 400, 75)}
                     alt="Aperçu profil"
+                    onError={handleOptimizedImageError}
                     className="w-16 h-16 rounded-2xl object-cover border-2 border-amber-500 shadow-xs"
                   />
                   {!isLocked && (
@@ -395,8 +430,9 @@ export const ArtisanEditProfileModal: React.FC<ArtisanEditProfileModalProps> = (
             <div className="relative h-28 w-full rounded-xl overflow-hidden border border-slate-200 bg-gradient-to-r from-amber-600 via-amber-700 to-amber-900 flex items-center justify-center mb-3">
               {coverImage ? (
                 <img
-                  src={coverImage}
+                  src={coverImage.startsWith('blob:') ? coverImage : getOptimizedPortfolioUrl(coverImage, 800, 75)}
                   alt="Couverture"
+                  onError={handleOptimizedImageError}
                   className="w-full h-full object-cover"
                 />
               ) : (
@@ -453,7 +489,12 @@ export const ArtisanEditProfileModal: React.FC<ArtisanEditProfileModalProps> = (
               <div className="grid grid-cols-5 gap-1.5">
                 {workPhotos.map((photo, idx) => (
                   <div key={idx} className="relative aspect-square rounded-xl overflow-hidden border border-slate-200">
-                    <img src={photo} alt="" className="w-full h-full object-cover" />
+                    <img
+                      src={photo.startsWith('blob:') ? photo : getOptimizedPortfolioUrl(photo, 800, 75)}
+                      alt=""
+                      onError={handleOptimizedImageError}
+                      className="w-full h-full object-cover"
+                    />
                     {!isLocked && (
                       <button
                         type="button"

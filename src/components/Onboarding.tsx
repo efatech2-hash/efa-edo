@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   User,
   Hammer,
@@ -25,6 +25,7 @@ import { TradeIcon } from './TradeIcon';
 import { speakAloud, sounds } from '../utils/audio';
 import { requestDeviceCoordinates } from '../utils/geo';
 import { supabase } from '../utils/supabase';
+import { compressAndUploadPortfolioImage } from '../utils/imageStorage';
 import { AppDownloadSection } from './AppDownloadSection';
 
 export const COUNTRY_CODES = [
@@ -104,6 +105,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
   // Photos réelles importées par l'artisan (0 photo démo, max 5 portfolio)
   const [avatar, setAvatar] = useState<string>('');
   const [workPhotos, setWorkPhotos] = useState<string[]>([]);
+  const fileMapRef = useRef<Map<string, File>>(new Map());
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Audio guide explanation
@@ -532,22 +534,19 @@ export const Onboarding: React.FC<OnboardingProps> = ({
     }
   }, [currentView]);
 
-  // Upload Photo de Profil (Galerie)
+  // Upload Photo de Profil (Galerie) - Aperçu immédiat sans jamais refuser une photo
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     sounds.playClick();
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setAvatar(reader.result);
-        sounds.playSuccess();
-      }
-    };
-    reader.readAsDataURL(file);
+    const previewUrl = URL.createObjectURL(file);
+    fileMapRef.current.set(previewUrl, file);
+    setAvatar(previewUrl);
+    sounds.playSuccess();
+    e.target.value = '';
   };
 
-  // 1. PORTFOLIO MAX 5 : max 5 photos. 6ème = refuse + message "Maximum 5 photos"
+  // 1. PORTFOLIO MAX 5 : max 5 photos. Aperçu immédiat sans jamais refuser par taille
   const handleWorkPhotosUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -558,19 +557,16 @@ export const Onboarding: React.FC<OnboardingProps> = ({
     }
 
     sounds.playClick();
+    const newPreviews: string[] = [];
     Array.from(files).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setWorkPhotos((prev) => {
-            if (prev.length >= 5) return prev;
-            return [...prev, reader.result as string];
-          });
-        }
-      };
-      reader.readAsDataURL(file);
+      const previewUrl = URL.createObjectURL(file);
+      fileMapRef.current.set(previewUrl, file);
+      newPreviews.push(previewUrl);
     });
+
+    setWorkPhotos((prev) => [...prev, ...newPreviews].slice(0, 5));
     sounds.playSuccess();
+    e.target.value = '';
   };
 
   const handleRemoveWorkPhoto = (index: number) => {
@@ -578,9 +574,10 @@ export const Onboarding: React.FC<OnboardingProps> = ({
     setWorkPhotos((prev) => prev.filter((_, i) => i !== index));
   };
 
-  // Finish Artisan Registration
+  // Finish Artisan Registration : compression silencieuse en arrière-plan + upload bucket 'portfolios'
   const handleFinishArtisan = async () => {
     setIsSubmitting(true);
+    const blobUrlsToRevoke: string[] = [];
     try {
       sounds.playSuccess();
 
@@ -595,16 +592,40 @@ export const Onboarding: React.FC<OnboardingProps> = ({
       }
 
       const fullPhoneNumber = `${countryCode} ${phone.trim()}`;
+      const artisanUniqueId = `art-${Date.now()}`;
+
+      // Compression automatique silencieuse (WebP, max 0.4 Mo, 1200px, WebWorker) + envoi Supabase Storage 'portfolios' en parallèle
+      const avatarSource = avatar ? fileMapRef.current.get(avatar) || avatar : '';
+      if (avatar && avatar.startsWith('blob:')) {
+        blobUrlsToRevoke.push(avatar);
+      }
+
+      const selectedWorkPhotos = workPhotos.slice(0, 5);
+      selectedWorkPhotos.forEach((p) => {
+        if (p.startsWith('blob:')) blobUrlsToRevoke.push(p);
+      });
+
+      const [uploadedAvatar, uploadedWorkPhotos] = await Promise.all([
+        avatarSource
+          ? compressAndUploadPortfolioImage(avatarSource, artisanUniqueId, 'avatar')
+          : Promise.resolve(''),
+        Promise.all(
+          selectedWorkPhotos.map((previewUrl, idx) => {
+            const source = fileMapRef.current.get(previewUrl) || previewUrl;
+            return compressAndUploadPortfolioImage(source, artisanUniqueId, `work_${idx + 1}`);
+          })
+        ),
+      ]);
 
       const artisanUser: CurrentUser = {
-        id: `art-${Date.now()}`,
+        id: artisanUniqueId,
         role: 'artisan',
         phone: fullPhoneNumber,
         name: name.trim() || 'Maître Artisan',
         addressDetail: addressDetail.trim() || '',
         lat: coords ? coords.lat : undefined,
         lng: coords ? coords.lng : undefined,
-        avatar: avatar || '',
+        avatar: uploadedAvatar || '',
         isOnline: true,
         isPro: false,
       };
@@ -613,10 +634,19 @@ export const Onboarding: React.FC<OnboardingProps> = ({
         trade: effectiveTrade,
         customTradeName: isOther ? customTradeInput.trim() : undefined,
         additionalTrades: selectedTrades.filter((t) => t !== 'Autre' && t !== effectiveTrade),
-        workPhotos: workPhotos.slice(0, 5),
+        workPhotos: uploadedWorkPhotos.filter(Boolean),
         addressDetail: addressDetail.trim() || '',
         lat: coords ? coords.lat : null,
         lng: coords ? coords.lng : null,
+      });
+
+      blobUrlsToRevoke.forEach((u) => {
+        try {
+          URL.revokeObjectURL(u);
+          fileMapRef.current.delete(u);
+        } catch {
+          // ignore
+        }
       });
     } finally {
       setIsSubmitting(false);
