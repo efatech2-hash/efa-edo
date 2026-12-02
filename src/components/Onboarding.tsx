@@ -18,6 +18,7 @@ import {
   LogIn,
   UserPlus,
   Building,
+  X,
 } from 'lucide-react';
 import { CurrentUser, GeoCoordinates } from '../types';
 import { CATEGORIES_DATA } from '../data/categories';
@@ -63,6 +64,8 @@ interface OnboardingProps {
   onCancel?: () => void;
   onSaveCustomTrade?: (tradeName: string) => void;
   initialCoords?: GeoCoordinates | null;
+  noticeMessage?: string | null;
+  onDismissNotice?: () => void;
 }
 
 export const Onboarding: React.FC<OnboardingProps> = ({
@@ -70,6 +73,8 @@ export const Onboarding: React.FC<OnboardingProps> = ({
   onCancel,
   onSaveCustomTrade,
   initialCoords,
+  noticeMessage,
+  onDismissNotice,
 }) => {
   // Navigation:
   // step 1: Role Selection ("Je suis Artisan / Professionnel" vs "Je suis Client")
@@ -713,6 +718,28 @@ export const Onboarding: React.FC<OnboardingProps> = ({
       {/* SCREEN 1: 2 CHOIX -> "Je suis Artisan / Professionnel" vs "Je suis Client" */}
       {currentView === 'role_select' && (
         <div className="flex-1 flex flex-col justify-center">
+          {noticeMessage && (
+            <div
+              role="status"
+              className="mb-6 p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-400 text-emerald-950 flex items-center justify-between gap-3 shadow-xs animate-in fade-in slide-in-from-top-2 duration-200"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
+                <p className="text-sm font-black">{noticeMessage}</p>
+              </div>
+              {onDismissNotice && (
+                <button
+                  type="button"
+                  onClick={onDismissNotice}
+                  className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 shrink-0 cursor-pointer"
+                  aria-label="Fermer le message"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="text-center mb-8">
             <img
               src="/logo.png"

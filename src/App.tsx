@@ -25,6 +25,7 @@ import { ArtisanMap } from './components/ArtisanMap';
 import { AdminPage } from './components/AdminPage';
 import { IntroSplashAnimation } from './components/IntroSplashAnimation';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { SettingsPage } from './components/SettingsPage';
 import { speakAloud, sounds } from './utils/audio';
 import {
   requestDeviceCoordinates,
@@ -194,6 +195,8 @@ export default function App() {
   const [showProModal, setShowProModal] = useState<boolean>(false);
   const [showVoiceGuide, setShowVoiceGuide] = useState<boolean>(false);
   const [showAdminTradesModal, setShowAdminTradesModal] = useState<boolean>(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [accountDeletedMessage, setAccountDeletedMessage] = useState<string | null>(null);
 
   // Intro Splash Animation: played on client's first arrival or replay
   const [showIntroSplash, setShowIntroSplash] = useState<boolean>(() => {
@@ -452,6 +455,8 @@ export default function App() {
       customTradeName?: string;
     }
   ) => {
+    setAccountDeletedMessage(null);
+    setIsSettingsOpen(false);
     // Si c'est un client, connexion directe
     if (user.role === 'client') {
       const userToSave: CurrentUser = {
@@ -648,7 +653,59 @@ export default function App() {
     setCurrentRole('client');
     setSelectedArtisanProfile(null);
     setRecentCalledArtisan(null);
+    setIsSettingsOpen(false);
     setHasCompletedOnboarding(false);
+  };
+
+  // Handler: Suppression définitive réussie -> clear localStorage + redirect accueil avec message exact
+  const handleAccountDeleted = () => {
+    const deletedIds = new Set(
+      [currentUser.id, currentUser.artisanId, currentArtisanProfile?.id].filter(Boolean) as string[]
+    );
+    setArtisans((prev) => prev.filter((a) => !deletedIds.has(a.id)));
+
+    try {
+      localStorage.clear();
+    } catch {
+      // ignore
+    }
+
+    try {
+      sessionStorage.clear();
+    } catch {
+      // ignore
+    }
+
+    try {
+      if (typeof window !== 'undefined' && window.indexedDB) {
+        window.indexedDB.databases?.().then((dbs) => {
+          dbs.forEach((db) => {
+            if (db.name) window.indexedDB.deleteDatabase(db.name);
+          });
+        });
+      }
+    } catch {
+      // ignore
+    }
+
+    setCurrentUser({
+      id: '',
+      role: 'client',
+      phone: '',
+      name: '',
+      lat: DEFAULT_AFRICA_COORDS.lat,
+      lng: DEFAULT_AFRICA_COORDS.lng,
+    });
+    setCurrentRole('client');
+    setSelectedArtisanProfile(null);
+    setRecentCalledArtisan(null);
+    setIsSettingsOpen(false);
+    setHasCompletedOnboarding(false);
+    setAccountDeletedMessage('Ton compte a été supprimé définitivement.');
+
+    sounds.playSuccess();
+    speakAloud('Ton compte a été supprimé définitivement.');
+    loadArtisansFromSupabase();
   };
 
   // Handler: Toggle Artisan Availability
@@ -904,6 +961,8 @@ export default function App() {
           onCancel={currentUser.phone ? () => setHasCompletedOnboarding(true) : undefined}
           onSaveCustomTrade={handleSaveCustomTrade}
           initialCoords={userLocation}
+          noticeMessage={accountDeletedMessage}
+          onDismissNotice={() => setAccountDeletedMessage(null)}
         />
         <OfflineIndicator />
       </>
@@ -927,6 +986,7 @@ export default function App() {
         onOpenAdminPage={handleOpenAdminView}
         onReplayIntro={() => setShowIntroSplash(true)}
         onSwitchRole={(newRole) => {
+          setIsSettingsOpen(false);
           setCurrentRole(newRole);
           if (newRole === 'artisan') {
             setActiveTab('artisan');
@@ -939,6 +999,10 @@ export default function App() {
           setHasCompletedOnboarding(false);
         }}
         onLogout={handleLogout}
+        onOpenSettings={() => {
+          setSelectedArtisanProfile(null);
+          setIsSettingsOpen(true);
+        }}
         onOpenVoiceGuide={() => setShowVoiceGuide(true)}
         onOpenAdminTrades={() => setShowAdminTradesModal(true)}
         customTradesCount={customTrades.length}
@@ -1010,8 +1074,17 @@ export default function App() {
           </div>
         )}
 
-        {/* View Selection: If an artisan profile is open */}
-        {selectedArtisanProfile ? (
+        {/* View Selection: Settings, Artisan Profile, or Active Tab */}
+        {isSettingsOpen ? (
+          <SettingsPage
+            currentUser={currentUser}
+            currentRole={currentRole}
+            artisanId={currentArtisanProfile?.id}
+            onBack={() => setIsSettingsOpen(false)}
+            onLogout={handleLogout}
+            onAccountDeleted={handleAccountDeleted}
+          />
+        ) : selectedArtisanProfile ? (
           <ArtisanProfile
             artisan={selectedArtisanProfile}
             userLocation={userLocation}
@@ -1145,6 +1218,7 @@ export default function App() {
       <BottomNav
         activeTab={activeTab}
         setActiveTab={(tab) => {
+          setIsSettingsOpen(false);
           setSelectedArtisanProfile(null);
           if (tab === 'voice') {
             setShowVoiceGuide(true);

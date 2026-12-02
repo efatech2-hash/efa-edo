@@ -7,6 +7,7 @@ import {
   Menu,
   X,
   LogOut,
+  Settings,
 } from 'lucide-react';
 import { CurrentUser, UserRole } from '../types';
 import { speakAloud, sounds, isAudioMuted, toggleAudioMute } from '../utils/audio';
@@ -21,6 +22,7 @@ interface NavbarProps {
   onBecomeArtisan?: () => void;
   onRestartOnboarding?: () => void;
   onLogout?: () => void;
+  onOpenSettings?: () => void;
   onOpenVoiceGuide: () => void;
   onOpenAdminTrades?: () => void;
   onOpenAdminPage?: () => void;
@@ -37,6 +39,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onBecomeArtisan,
   onRestartOnboarding,
   onLogout,
+  onOpenSettings,
   onOpenVoiceGuide,
   onOpenAdminTrades,
   onOpenAdminPage,
@@ -210,6 +213,21 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* PWA Install Button (Desktop when installable) */}
           <PWAInstallButton variant="navbar" />
+
+          {/* Paramètres (Desktop) */}
+          {onOpenSettings && (
+            <button
+              onClick={() => {
+                sounds.playClick();
+                onOpenSettings();
+              }}
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors cursor-pointer"
+              title="Paramètres"
+              aria-label="Paramètres"
+            >
+              <Settings className="w-4 h-4 text-amber-400" />
+            </button>
+          )}
 
           {/* Déconnexion */}
           {onLogout && (
@@ -396,6 +414,24 @@ export const Navbar: React.FC<NavbarProps> = ({
             variant="mobile-menu"
             onActionComplete={() => setIsMobileMenuOpen(false)}
           />
+
+          {/* Paramètres (Menu hamburger) */}
+          {onOpenSettings && (
+            <button
+              onClick={() => {
+                sounds.playClick();
+                setIsMobileMenuOpen(false);
+                onOpenSettings();
+              }}
+              className="w-full min-h-[46px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold text-xs flex items-center justify-between px-4 transition-colors active:scale-[0.98] cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <Settings className="w-4 h-4 text-amber-400" />
+                <span>Paramètres</span>
+              </div>
+              <span className="text-[10px] text-slate-400 font-bold">Compte</span>
+            </button>
+          )}
 
           {/* Déconnexion Mobile */}
           {onLogout && (
